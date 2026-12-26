@@ -5,12 +5,15 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  linux:
     name: Build and test (${{ matrix.system }})
     strategy:
       fail-fast: false
@@ -22,18 +25,30 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/nix-installer-action@v16
 
-      - name: Build singularity-desktop
-        run: nix build ".#packages.${{ matrix.system }}.default" --print-build-logs
+      - name: Configure Cachix
+        uses: cachix/cachix-action@v16
+        with:
+          name: singularity-flake
+          authToken: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
+          skipPush: ${{ github.event_name != 'push' }}
 
-      - name: Test package exclusions
-        run: nix build ".#checks.${{ matrix.system }}.module-options" ".#checks.${{ matrix.system }}.package-layout" --print-build-logs
-
-      - name: Check flake
+      - name: Check flake outputs
         if: matrix.system == 'x86_64-linux'
-        run: nix flake check --no-build --all-systems
+        run: nix flake check --no-build --all-systems --no-update-lock-file
+
+      - name: Build all packages and run the native checks
+        run: nix flake check --no-update-lock-file --max-jobs 1 --cores 2 --print-build-logs
+
+  # Keep a single required check for branch protection across both runners.
+  build:
+    needs: linux
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.linux.result }}" = success

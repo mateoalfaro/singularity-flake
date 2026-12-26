@@ -1,21 +1,16 @@
 --- a/t/meson.build
 +++ b/t/meson.build
-@@ -31,17 +31,24 @@
+@@ -32,20 +32,19 @@
  ]
  
  foreach t : tests
++  test_sources = ['@0@.c'.format(t)]
 +  if t == 'gesture'
-+    test_sources = [
-+      '@0@.c'.format(t),
-+      '../src/config/gesturebind.c',
-+    ]
++    test_sources += '../src/config/gesturebind.c'
 +  elif t == 'pressure-curve'
-+    test_sources = [
-+      '@0@.c'.format(t),
-+      '../src/config/tablet-tool.c',
-+    ]
-+  else
-+    test_sources = ['@0@.c'.format(t)]
++    test_sources += '../src/config/tablet-tool.c'
++  elif t == 'panel-scale'
++    test_sources += '../src/common/panel-scale.c'
 +  endif
    test(
      'test_@0@'.format(t),
@@ -27,8 +22,11 @@
 -      ] : t == 'pressure-curve' ? [
 -        '@0@.c'.format(t),
 -        '../src/config/tablet-tool.c',
+-      ] : t == 'panel-scale' ? [
+-        '@0@.c'.format(t),
+-        '../src/common/panel-scale.c',
 -      ] : '@0@.c'.format(t),
 +      sources: test_sources,
        include_directories: [labwc_inc],
        link_with: [test_lib],
-       dependencies: t in ['gesture', 'pressure-curve'] ? test_deps + [math] : test_deps,
+       dependencies: t in ['gesture', 'panel-scale', 'pressure-curve'] ? test_deps + [math] : test_deps,

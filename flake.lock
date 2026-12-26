@@ -25,17 +25,16 @@
     "singularity-desktop-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1798189462,
-        "narHash": "sha256-vluAewH4K0Fp5IeqBWqGJ+BHoGTOLz8UXHqJtmoK7LI=",
+        "lastModified": 1798231142,
+        "narHash": "sha256-IQYTDuva8l03PEtsq2SXNefgtVtG+wyTWkDCTS6nbbo=",
         "ref": "refs/heads/master",
-        "rev": "42e4fca351cadd6c77fe5cf644fcd906000cf836",
-        "revCount": 419,
+        "rev": "2785dfb8a15a08d363bb8d50ca6179a7f72a2138",
+        "revCount": 420,
         "submodules": true,
         "type": "git",
         "url": "https://github.com/singularityos-lab/singularity-desktop.git"
       },
       "original": {
-        "rev": "42e4fca351cadd6c77fe5cf644fcd906000cf836",
         "submodules": true,
         "type": "git",
         "url": "https://github.com/singularityos-lab/singularity-desktop.git"

@@ -1,5 +1,11 @@
 # singularity-flake
-A Nix Flake to use the in development singularity desktop.
+Build the Foundation edition of [Singularity Desktop](https://github.com/singularityos-lab/singularity-desktop) with Nix, or enable it as a Wayland session on NixOS.
+
+The default package includes the desktop, Sinty compositor and 12 applications.
+The first build compiles the shared SIT and libsinty libraries, then builds
+programs and plugins separately. Foundation can use several GiB of RAM per
+compiler process. On machines with limited memory, run
+`nix build --max-jobs 1 --cores 2` to build one derivation at a time.
 
 ## Usage
 
@@ -17,8 +23,8 @@ nix build github:mateoalfaro/singularity-flake
 
 For a real desktop session, use the NixOS module. Add the flake to your inputs
 and enable it with a single option. This registers the session with an existing
-display manager; enable the optional Singularity greeter below if the machine
-does not already have one:
+display manager. Enable the optional Singularity greeter below if the machine
+does not already have one.
 
 ```nix
 {
@@ -29,6 +35,7 @@ does not already have one:
       system = "x86_64-linux";
       modules = [
         singularity-desktop.nixosModules.default
+        { programs.singularity-desktop.enable = true; }
       ];
     };
   };
@@ -49,13 +56,12 @@ does not already have one:
       singularity-store
     ];
 
-    # Or remove every optional bundled app at once without listing them.
-    core-apps.enable = false;
+    # To keep only Files, replace excludePackages with this setting.
+    # core-apps.enable = false;
 
     greeter = {
       enable = true;   # enables the Singularity greeter via greetd (disabled by default)
-      #You can also customize greetd by replacing the default background image
-      #background = "/path/to/image.jpg";
+      # background = ./wallpaper.jpg;
     };
 
   };
@@ -123,23 +129,45 @@ are used instead of Singularity. A replacement package must not provide a
 generic `share/xdg-desktop-portal/portals.conf` that changes portal selection
 for every desktop.
 
-## Inputs
+## Building from source
 
-- `nixpkgs` — pinned to `nixos-unstable`.
-- `singularity-desktop-src` — pins [the last GTK4/Vala revision](https://github.com/singularityos-lab/singularity-desktop/commit/42e4fca351cadd6c77fe5cf644fcd906000cf836) with submodules. Later revisions use the Foundation SDK and a different build system. The package builds the labwc revision pinned by that source tree, so the compositor and desktop cannot drift independently.
-
-For local development against the `singularity-desktop` checkout in this
-repository (including its checked-out labwc submodule), override the source:
+The flake tracks `nixos-unstable` and upstream `master` with submodules.
+`flake.lock` records both commits. The desktop source supplies the component
+manifest, compositor patches, toolkit and application sources. The build uses
+Foundation SDK 1.7.2, Zig 0.16 and Clang. It requires no container or system
+installation.
 
 ```sh
-nix build .#singularity-desktop-core \
-  --override-input singularity-desktop-src path:./singularity-desktop
+nix build .#singularity-desktop-core
+nix build .#singularity-files
+nix flake check --no-build --all-systems
+nix flake check --max-jobs 1 --cores 2
+```
+
+The last command builds all packages and runs the native package checks.
+CI uses separate x86-64 and ARM64 runners. A successful build does not test
+signing in through a display manager.
+
+To use a local desktop checkout, select the revision from the lock file
+and initialize its submodules.
+
+```sh
+git clone https://github.com/singularityos-lab/singularity-desktop.git
+git -C singularity-desktop checkout "$(jq -r '.nodes["singularity-desktop-src"].locked.rev' flake.lock)"
+git -C singularity-desktop submodule update --init --recursive
+nix build --override-input singularity-desktop-src 'git+file:'"$PWD"'/singularity-desktop?submodules=1'
 ```
 
 ## Updating inputs
 
-To update nixpkgs, run the following command. The desktop revision stays pinned in `flake.nix` until the packaging is ported to Foundation.
+Run `nix flake update` to advance both inputs. Inspect changes to
+`subprojects/packaging/build/components.json` and the compositor wraps
+when updating the desktop.
 
-```sh
-nix flake update
-```
+The registry fetch in `nix/packages/foundation.nix` verifies each package
+against upstream's Foundation lockfiles. All subsequent compilation uses
+that registry offline. When the locked package set changes, temporarily
+set `outputHash = pkgs.lib.fakeHash;` and run `nix build`. After all package
+digests have been verified, replace the placeholder with the reported
+recursive hash and rerun `nix flake check`. The speech service uses a
+separate Go vendor hash in `nix/packages/native.nix`.

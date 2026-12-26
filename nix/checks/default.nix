@@ -8,8 +8,7 @@
 let
   pkgs = nixpkgs.legacyPackages.${system};
   cacheSubstituter = "https://singularity-flake.cachix.org";
-  cachePublicKey =
-    "singularity-flake.cachix.org-1:VuMgdHdcA0CNCZiX05SEqR/e78PGf3obmZI/2zI4CEo=";
+  cachePublicKey = "singularity-flake.cachix.org-1:VuMgdHdcA0CNCZiX05SEqR/e78PGf3obmZI/2zI4CEo=";
   appIdsFrom =
     configuration:
     map (application: application.passthru.singularityAppId) (
@@ -33,6 +32,12 @@ let
   cacheDisabledConfiguration = evaluate {
     programs.singularity-desktop.enable = true;
     singularity-flake.cache.enable = false;
+  };
+  greeterConfiguration = evaluate {
+    programs.singularity-desktop = {
+      enable = true;
+      greeter.enable = true;
+    };
   };
   excludedConfiguration = evaluate (
     { pkgs, ... }: {
@@ -91,18 +96,18 @@ in
 {
   module-options =
     assert self.packages.${system}.default.meta.mainProgram == "singularity-desktop";
-    assert builtins.elem cacheSubstituter (
-      defaultConfiguration.nix.settings.extra-substituters or [ ]
-    );
+    assert builtins.elem cacheSubstituter (defaultConfiguration.nix.settings.extra-substituters or [ ]);
     assert builtins.elem cachePublicKey (
       defaultConfiguration.nix.settings.extra-trusted-public-keys or [ ]
     );
-    assert !(builtins.elem cacheSubstituter (
-      cacheDisabledConfiguration.nix.settings.extra-substituters or [ ]
-    ));
-    assert !(builtins.elem cachePublicKey (
-      cacheDisabledConfiguration.nix.settings.extra-trusted-public-keys or [ ]
-    ));
+    assert
+      !(builtins.elem cacheSubstituter (
+        cacheDisabledConfiguration.nix.settings.extra-substituters or [ ]
+      ));
+    assert
+      !(builtins.elem cachePublicKey (
+        cacheDisabledConfiguration.nix.settings.extra-trusted-public-keys or [ ]
+      ));
     assert builtins.length defaultIds == builtins.length applicationIds;
     assert builtins.all (id: builtins.elem id defaultIds) applicationIds;
     assert builtins.length excludedIds == builtins.length applicationIds - 2;
@@ -119,6 +124,11 @@ in
     assert defaultConfiguration.services.pipewire.alsa.enable;
     assert defaultConfiguration.services.pipewire.pulse.enable;
     assert defaultConfiguration.security.polkit.enable;
+    assert defaultConfiguration.hardware.graphics.enable;
+    assert defaultConfiguration.security.pam.services ? singularity-lockscreen;
+    assert greeterConfiguration.services.greetd.enable;
+    assert greeterConfiguration.services.greetd.settings.default_session.user == "greeter";
+    assert !defaultConfiguration.services.greetd.enable;
     assert defaultConfiguration.security.rtkit.enable;
     assert !serviceOverridesConfiguration.networking.networkmanager.enable;
     assert !serviceOverridesConfiguration.hardware.bluetooth.enable;
@@ -148,7 +158,6 @@ in
       {
         core = self.packages.${system}.singularity-desktop-core;
         calculator = self.packages.${system}.singularity-calculator;
-        calendar = self.packages.${system}.singularity-calendar;
         files = self.packages.${system}.singularity-files;
         git = self.packages.${system}.singularity-git;
         store = self.packages.${system}.singularity-store;
@@ -170,6 +179,16 @@ in
           # Every split application wrapper must expose its own data directory.
           grep -aF "$app_path/share" "$app_path/bin/singularity-$app_id" >/dev/null
 
+          for service in "$app_path/share/dbus-1/services/"*.service; do
+            [ -f "$service" ] || continue
+            grep -F "Exec=$app_path/bin/" "$service"
+          done
+          for manifest in "$app_path/share/singularity/"{cards/*.card,widgets/*.widget}; do
+            [ -f "$manifest" ] || continue
+            module=$(sed -n 's/^Module=//p' "$manifest")
+            test -f "$(dirname "$manifest")/$module"
+          done
+
           # Outputs that ship a schema must also ship their compiled database.
           if find "$app_path/share/glib-2.0/schemas" \
             -name '*.gschema.xml' -print -quit 2>/dev/null | grep -q .; then
@@ -177,76 +196,50 @@ in
           fi
         done
 
-        test -f "$core/bin/.singularity-desktop-session-wrapped"
-        if grep -F 'export GSETTINGS_SCHEMA_DIR=' \
-          "$core/bin/.singularity-desktop-session-wrapped"; then
-          echo "singularity-desktop-session exports GSETTINGS_SCHEMA_DIR" >&2
-          exit 1
-        fi
-        test ! -e "$core/share/applications/dev.sinty.calculator.desktop"
-        test -x "$calculator/bin/singularity-calculator"
-        test -e "$calculator/share/applications/dev.sinty.calculator.desktop"
-        test "$(readlink -f "$calculator/share/applications/mimeinfo.cache")" != \
-          "$(readlink -f "$core/share/applications/mimeinfo.cache")"
-        test "$(readlink -f "$calendar/share/glib-2.0/schemas/gschemas.compiled")" != \
-          "$(readlink -f "$core/share/glib-2.0/schemas/gschemas.compiled")"
-        test -e "$files/share/icons/hicolor/scalable/apps/ush-penguin.svg"
-        test -e "$files/share/icons/hicolor/scalable/apps/ush-penguin-symbolic.svg"
-        test ! -e "$core/share/icons/hicolor/scalable/apps/ush-penguin.svg"
-        test ! -e "$core/share/icons/hicolor/scalable/apps/ush-penguin-symbolic.svg"
-
-        # The shell owns ~/.config/labwc. Pinning -C makes labwc ignore its
-        # generated keybindings, cursor environment and theme overrides.
-        labwc_session="$core/bin/.singularity-labwc-session-wrapped"
-        test -f "$labwc_session"
-        if grep -F -- ' -C ' "$labwc_session" >/dev/null; then
-          echo "singularity-labwc-session still pins a -C config directory" >&2
-          exit 1
-        fi
-
-        desktop_session="$core/bin/.singularity-desktop-session-wrapped"
-        grep -E -- 'systemctl --user( --no-block)? start singularity-session.target' \
-          "$desktop_session" >/dev/null
-        grep -E -- 'systemctl --user( --no-block)? stop singularity-session.target' \
-          "$desktop_session" >/dev/null
-
-        # Core command providers must be embedded in the session PATH.
-        for provider in \
-          "${pkgs.bash}/bin" \
-          "${pkgs.networkmanager}/bin" \
-          "${pkgs.wl-clipboard}/bin" \
-          "${pkgs.libnotify}/bin" \
-          "${pkgs.hyprpicker}/bin"; do
-          grep -aF "$provider" "$labwc_session" >/dev/null
+        for plugin in photos-wallpapers videos-recent video-thumbnails; do
+          directory="$aggregate/share/singularity/plugins/$plugin"
+          test -f "$directory/$plugin.plugin"
+          test -f "$directory/lib$plugin.so"
         done
 
-        # Verify the source-level absolute data paths were replaced by Nix
-        # store paths in the built core.
-        for fixed_path in \
-          "${pkgs.glibcLocales}/share/i18n/SUPPORTED" \
-          "${pkgs.tzdata}/share/zoneinfo" \
-          "${pkgs.xkeyboard_config}/share/X11/xkb/rules/evdev.lst"; do
-          grep -R -aF "$fixed_path" "$core" >/dev/null
+        # Smoke-test the Foundation session dispatcher without starting a compositor.
+        status=0
+        "$core/bin/singularity-session" >usage 2>&1 || status=$?
+        test "$status" = 2
+        grep -F 'usage: singularity-session' usage
+        "$core/bin/sinty-compositor" --version
+        for name in singularity-desktop singularity-session singularity-labwc-session \
+          singularity-desktop-session singularity-greeter singularity-lockscreen \
+          singularity-splash singularity-shortcut labwc; do
+          test -x "$core/bin/$name"
         done
-
-        # Portal subprocesses must use immutable providers rather than an
-        # ambient systemd user-service PATH: the color picker ships beside
-        # the portal and is resolved as its sibling binary.
+        grep -Fx "Exec=$core/bin/singularity-labwc-session" \
+          "$core/share/wayland-sessions/singularity-desktop.desktop"
+        grep -Fx "libexecdir=$core/libexec" "$core/share/singularity/session.conf"
+        for service in singularity-polkit-agent xdg-desktop-portal-singularity; do
+          test -x "$core/libexec/$service"
+          grep -Fx "ExecStart=$core/libexec/$service" "$core/share/systemd/user/$service.service"
+        done
+        test -e "$core/share/systemd/user/singularity-session.target"
+        test -e "$core/share/glib-2.0/schemas/gschemas.compiled"
+        test -e "$core/share/glib-2.0/schemas/dev.sinty.desktop.gschema.xml"
+        test -e "$core/share/xdg-desktop-portal/singularity-portals.conf"
+        test ! -e "$core/share/xdg-desktop-portal/portals.conf"
+        test -e "$core/share/xdg-desktop-portal/portals/singularity.portal"
         test -x "$core/libexec/hyprpicker"
-
-        # Artist Packs are apt/dpkg-specific and intentionally unavailable on
-        # NixOS, including their privileged helper and polkit policy.
-        test ! -e "$core/bin/singularity-artist-pack-inventory"
-        test ! -e "$core/bin/singularity-artist-pack-install"
-        test ! -e "$core/share/polkit-1/actions/dev.sinty.desktop.artist-pack-install.policy"
+        test -e "$core/share/backgrounds/singularity/default.png"
+        grep -F "$core/libexec/xdg-desktop-portal-singularity" \
+          "$core/share/dbus-1/services/org.freedesktop.impl.portal.desktop.singularity.service"
+        test ! -e "$core/share/applications/dev.sinty.calculator.desktop"
+        test -e "$calculator/share/applications/dev.sinty.calculator.desktop"
+        test -e "$files/share/icons/hicolor/scalable/apps/ush-penguin.svg"
+        test ! -e "$core/share/icons/hicolor/scalable/apps/ush-penguin.svg"
+        for provider in "${pkgs.dbus}/bin" "${pkgs.networkmanager}/bin" "${pkgs.wl-clipboard}/bin"; do
+          grep -aF "$provider" "$core/bin/singularity-labwc-session" >/dev/null
+        done
 
         # Split application wrappers expose only the runtime tools they need.
         grep -aF "${pkgs.git}/bin" "$git/bin/singularity-git" >/dev/null
-        if grep -R -aF '/opt/local/bin/singularity-edit' "$git" >/dev/null; then
-          echo "singularity-git still pins singularity-edit to /opt/local" >&2
-          exit 1
-        fi
-        grep -R -aF 'singularity-edit' "$git" >/dev/null
         grep -aF "${pkgs.flatpak}/bin" "$store/bin/singularity-store" >/dev/null
         for provider in "${pkgs.bash}/bin" "${pkgs.zip}/bin" "${pkgs.coreutils}/bin"; do
           grep -aF "$provider" "$write/bin/singularity-write" >/dev/null
@@ -255,12 +248,6 @@ in
           grep -aF "$provider" "$files/bin/singularity-files" >/dev/null
         done
 
-        # The nested session startup script must use Nix's Bash interpreter.
-        grep -R -aF "${pkgs.bash}/bin/bash" "$core/bin" >/dev/null
-        if grep -R -aF '#!/bin/bash' "$core/bin" >/dev/null; then
-          echo "literal /bin/bash shebang remains in the core" >&2
-          exit 1
-        fi
         test -x "$aggregate/bin/singularity-desktop"
         touch $out
       '';

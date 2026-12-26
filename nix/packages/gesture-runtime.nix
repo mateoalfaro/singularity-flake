@@ -42,25 +42,27 @@ let
     hash = "sha256-i0/cTj2kRzPJqC53drQR5KOflOjiha7g/IWlSKVffZ8=";
   };
 in
-pkgs.runCommand "singularity-gesture-runtime" {
-  nativeBuildInputs = with pkgs; [
-    gnutar
-    gzip
-    unzip
-  ];
-} ''
-  mkdir -p "$out/include" unpacked
+pkgs.runCommand "singularity-gesture-runtime"
+  {
+    nativeBuildInputs = with pkgs; [
+      gnutar
+      gzip
+      unzip
+    ];
+  }
+  ''
+    mkdir -p "$out/include" unpacked
 
-  unzip -p ${platform.mediapipeWheel} \
-    mediapipe/tasks/c/libmediapipe.so > "$out/libmediapipe.so"
+    unzip -p ${platform.mediapipeWheel} \
+      mediapipe/tasks/c/libmediapipe.so > "$out/libmediapipe.so"
 
-  tar -xzf ${platform.onnxRuntime} -C unpacked
-  onnx_dir="unpacked/${platform.onnxRuntimeDirectory}"
-  cp "$onnx_dir/lib/libonnxruntime.so.1.23.2" "$out/libonnxruntime.so"
-  cp "$onnx_dir/include/onnxruntime_c_api.h" "$out/include/"
-  cp "$onnx_dir/include/onnxruntime_ep_c_api.h" "$out/include/"
+    tar -xzf ${platform.onnxRuntime} -C unpacked
+    onnx_dir="unpacked/${platform.onnxRuntimeDirectory}"
+    cp "$onnx_dir/lib/libonnxruntime.so.1.23.2" "$out/libonnxruntime.so"
+    cp "$onnx_dir/include/onnxruntime_c_api.h" "$out/include/"
+    cp "$onnx_dir/include/onnxruntime_ep_c_api.h" "$out/include/"
 
-  cp ${handLandmarker} "$out/hand_landmarker.task"
-  cp ${faceLandmarker} "$out/face_landmarker.task"
-  cp ${gazeModel} "$out/mobileone_s0_gaze.onnx"
-''
+    cp ${handLandmarker} "$out/hand_landmarker.task"
+    cp ${faceLandmarker} "$out/face_landmarker.task"
+    cp ${gazeModel} "$out/mobileone_s0_gaze.onnx"
+  ''

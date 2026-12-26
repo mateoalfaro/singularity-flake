@@ -1,113 +1,281 @@
 {
   pkgs,
   nixpkgs,
-  applicationIds,
   inputs,
+  applicationIds,
 }:
-
 let
-  applicationPackageNames = map (id: "singularity-${id}") applicationIds;
-  vetro = import ./vetro.nix {
-    inherit pkgs;
-    src = "${inputs.singularity-desktop-src}/subprojects/vetro";
-  };
-  gestureRuntime = import ./gesture-runtime.nix { inherit pkgs; };
-  defaultLabwc = import ./labwc.nix {
+  inherit (pkgs) lib;
+  src = inputs.singularity-desktop-src;
+  version = "unstable-${src.shortRev or "local"}";
+  foundation = import ./foundation.nix { inherit pkgs src; };
+  tools = import ./toolkit.nix ({ inherit pkgs src; } // foundation);
+  native = import ./native.nix { inherit pkgs src; };
+  compositor = import ./labwc.nix {
     inherit pkgs nixpkgs;
-    # Build the compositor revision tested by the desktop source instead of
-    # independently following another moving branch.
-    src = "${inputs.singularity-desktop-src}/subprojects/labwc";
+    src = "${src}/subprojects/labwc";
   };
-  makeSingularityDesktop = import ./desktop.nix {
-    inherit
-      pkgs
-      nixpkgs
-      applicationIds
-      gestureRuntime
-      vetro
-      ;
-    greeterSessionWrapperPatch = ../../patches/singularity-greeter-session-wrapper.patch;
-    singularityDesktopRuntimePatch = ../../patches/singularity-desktop-runtime.patch;
-  };
+  inherit
+    (import ./components.nix {
+      inherit pkgs src tools;
+      inherit (native) loginui;
+    })
+    build
+    components
+    ;
 
-  applicationRuntimeProviders = {
-    files = with pkgs; [
+  systemComponents = map (c: build c.name) (
+    lib.filter (
+      c: !(c ? tier) && (c.kind or "application") == "application" && c.name != "singularity-loginui"
+    ) components
+  );
+  meta = {
+    description = "Singularity Desktop for Wayland, built with Foundation";
+    homepage = "https://github.com/singularityos-lab/singularity-desktop";
+    license = lib.licenses.gpl3Plus;
+    platforms = [
+      "x86_64-linux"
+      "aarch64-linux"
+    ];
+    mainProgram = "singularity-desktop";
+  };
+  databases = ''
+    schemas="$out/share/glib-2.0/schemas"
+    mkdir -p "$schemas"
+    for schema in "$out"/share/gsettings-schemas/*/glib-2.0/schemas/*.gschema.xml; do
+      [ -f "$schema" ] || continue
+      ln -sf "$schema" "$schemas/"
+    done
+    rm -f "$schemas/gschemas.compiled"
+    ${pkgs.glib.dev}/bin/glib-compile-schemas --strict "$schemas"
+    if [ -d "$out/share/applications" ]; then
+      rm -f "$out/share/applications/mimeinfo.cache"
+      ${pkgs.desktop-file-utils}/bin/update-desktop-database "$out/share/applications"
+    fi
+  '';
+  # GLib falls back to these directories when XDG_DATA_DIRS is unset.
+  # Preserve that fallback when prepending the package's data on non-NixOS hosts.
+  dataDefaults = "--set-default XDG_DATA_DIRS /usr/local/share:/usr/share";
+  # Libraries loaded with dlopen are invisible to the linker's dependency scan.
+  mediaLibraries = with pkgs; [
+    gst_all_1.gstreamer
+    gst_all_1.gst-plugins-base
+    poppler
+    cairo
+    enchant
+    zbar
+    libheif
+    libraw
+  ];
+  mediaPlugins = with pkgs.gst_all_1; [
+    gstreamer
+    gst-plugins-base
+    gst-plugins-good
+    gst-libav
+  ];
+  mediaArgs = ''
+    --prefix GST_PLUGIN_PATH_1_0 : "${lib.makeSearchPath "lib/gstreamer-1.0" mediaPlugins}"
+  '';
+  core = pkgs.symlinkJoin {
+    name = "singularity-desktop-core-${version}";
+    inherit meta;
+    paths = systemComponents ++ [
+      compositor
+      native.gestures
+      native.speech
+    ];
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+    passthru = {
+      providedSessions = [ "singularity-desktop" ];
+      labwcPackage = compositor;
+    };
+    postBuild = ''
+      # Foundation resolves helpers relative to /proc/self/exe. The session,
+      # shell and portal need the combined prefix, even when started by D-Bus.
+      for binary in bin/singularity-session bin/singularity-desktop libexec/xdg-desktop-portal-singularity; do
+        real=$(readlink -f "$out/$binary")
+        cp --remove-destination "$real" "$out/$binary"
+      done
+      # The injected service needs these commands even before session activation.
+      rm "$out/share/dbus-1/services/dev.sinty.Speech1.service"
+      makeWrapper ${native.speech}/libexec/sinty-speechd "$out/libexec/singularity-speech" \
+        --prefix PATH : "${
+          lib.makeBinPath [
+            pkgs.espeak-ng
+            pkgs.pipewire
+          ]
+        }"
+      substitute ${native.speech}/share/dbus-1/services/dev.sinty.Speech1.service \
+        "$out/share/dbus-1/services/dev.sinty.Speech1.service" \
+        --replace-fail "${native.speech}/libexec/sinty-speechd" "$out/libexec/singularity-speech"
+      ln -s sinty-compositor "$out/bin/labwc"
+      ln -s ../bin/singularity-desktop "$out/libexec/singularity-wallpaper-import"
+      ln -s ${pkgs.hyprpicker}/bin/hyprpicker "$out/libexec/hyprpicker"
+      for tool in singularity-polkit-agent singularity-polkit-auth-helper; do
+        ln -s "../libexec/$tool" "$out/bin/$tool"
+      done
+      for folder in ${tools.toolkit}/share/*; do
+        mkdir -p "$out/share/$(basename "$folder")"
+        cp -rs "$folder/." "$out/share/$(basename "$folder")/"
+      done
+      rm "$out/share/singularity/session.conf"
+      echo "libexecdir=$out/libexec" > "$out/share/singularity/session.conf"
+      mv "$out/bin/singularity-session" "$out/bin/.singularity-session"
+      runtime=(
+        ${dataDefaults}
+        --prefix XDG_DATA_DIRS : "$out/share"
+        --suffix PATH : "${
+          lib.makeBinPath (
+            with pkgs;
+            [
+              bash
+              coreutils
+              dbus
+              glib
+              libnotify
+              networkmanager
+              procps
+              systemd
+              wl-clipboard
+              xsettingsd
+              xdg-user-dirs
+              xwayland
+              espeak-ng
+            ]
+          )
+        }"
+      )
+      makeWrapper "$out/bin/.singularity-session" "$out/bin/singularity-session" "''${runtime[@]}"
+      for entry in labwc-session:compositor desktop-session:desktop shortcut:shortcut; do
+        alias="$out/bin/singularity-''${entry%:*}"
+        rm "$alias"
+        makeWrapper "$out/bin/.singularity-session" "$alias" --add-flags "''${entry#*:}" "''${runtime[@]}"
+      done
+      # Keep dlopen paths local to the shell instead of exporting them to
+      # every application it starts.
+      chmod u+w "$out/bin/singularity-desktop"
+      ${pkgs.patchelf}/bin/patchelf --add-rpath "${lib.makeLibraryPath mediaLibraries}" "$out/bin/singularity-desktop"
+      media=(${mediaArgs})
+      wrapProgram "$out/bin/singularity-desktop" "''${runtime[@]}" "''${media[@]}"
+      wrapProgram "$out/libexec/xdg-desktop-portal-singularity" "''${runtime[@]}"
+
+      rm "$out/share/wayland-sessions/singularity.desktop"
+      cat > "$out/share/wayland-sessions/singularity-desktop.desktop" <<EOF_SESSION
+      [Desktop Entry]
+      Name=Singularity Desktop
+      Exec=$out/bin/singularity-labwc-session
+      DesktopNames=Singularity
+      Type=Application
+      EOF_SESSION
+      for service in singularity-polkit-agent xdg-desktop-portal-singularity; do
+        unit="$out/share/systemd/user/$service.service"
+        sed -i "s|^ExecStart=.*|ExecStart=$out/libexec/$service|" "$unit"
+      done
+      portal="$out/share/dbus-1/services/org.freedesktop.impl.portal.desktop.singularity.service"
+      rm -f "$portal"
+      cat > "$portal" <<EOF_PORTAL
+      [D-BUS Service]
+      Name=org.freedesktop.impl.portal.desktop.singularity
+      Exec=$out/libexec/xdg-desktop-portal-singularity
+      SystemdService=xdg-desktop-portal-singularity.service
+      EOF_PORTAL
+      ${databases}
+    '';
+  };
+  providers = with pkgs; {
+    files = [
       libarchive
       unzip
       gnutar
       zip
     ];
-    git = [ pkgs.git ];
-    store = [ pkgs.flatpak ];
-    write = with pkgs; [
+    git = [ git ];
+    store = [ flatpak ];
+    write = [
       bash
       zip
       coreutils
     ];
+    music = [ librespot ];
   };
-
-  makeApplicationPackages =
-    desktop:
-    pkgs.lib.genAttrs applicationPackageNames (
-      packageName:
-      let
-        id = pkgs.lib.removePrefix "singularity-" packageName;
-        providers = applicationRuntimeProviders.${id} or [ ];
-      in
-      pkgs.symlinkJoin {
-        name = "${packageName}-${desktop.version}";
-        paths = [ desktop.${id} ];
-        nativeBuildInputs = [ pkgs.makeWrapper ];
-        postBuild = ''
-          wrapper_args=(
-            --prefix XDG_DATA_DIRS :
-            "$out/share"
-          )
-          ${pkgs.lib.optionalString (providers != [ ]) ''
-            wrapper_args+=(
-              --prefix PATH :
-              "${pkgs.lib.makeBinPath providers}"
-            )
-          ''}
-          wrapProgram "$out/bin/${packageName}" "''${wrapper_args[@]}"
-        '';
-        passthru.singularityAppId = id;
-        meta = desktop.meta // {
-          description = "${packageName} application from Singularity Desktop";
-          mainProgram = packageName;
-        };
-      }
-    );
-
-  makeAggregate =
-    desktop: applications:
+  applications = lib.genAttrs (map (id: "singularity-${id}") applicationIds) (
+    name:
+    let
+      id = lib.removePrefix "singularity-" name;
+      unwrapped = build name;
+      commands = providers.${id} or [ ];
+      usesMedia = lib.elem id [
+        "files"
+        "leafs"
+        "music"
+        "photos"
+        "videos"
+        "write"
+      ];
+    in
     pkgs.symlinkJoin {
-      name = "${desktop.pname}-${desktop.version}";
-      paths = [ desktop ] ++ pkgs.lib.attrValues applications;
-      passthru = desktop.passthru // {
-        inherit applications;
+      name = "${name}-${version}";
+      paths = [ unwrapped ];
+      nativeBuildInputs = [ pkgs.makeWrapper ];
+      passthru.singularityAppId = id;
+      meta = meta // {
+        mainProgram = name;
+        description = "${name} from Singularity Desktop";
       };
-      meta = desktop.meta;
       postBuild = ''
-        if [ -d "$out/share/glib-2.0/schemas" ]; then
-          rm -f "$out/share/glib-2.0/schemas/gschemas.compiled"
-          ${pkgs.glib.dev}/bin/glib-compile-schemas "$out/share/glib-2.0/schemas"
+        ${databases}
+        args=(
+          ${dataDefaults}
+          --prefix XDG_DATA_DIRS : "$out/share:${tools.toolkit}/share"
+          ${lib.optionalString (commands != [ ]) ''--prefix PATH : "${lib.makeBinPath commands}"''}
+          ${lib.optionalString usesMedia mediaArgs}
+        )
+        # The shell searches XDG data directories for plugins from other packages.
+        if [ -d "$out/lib/singularity/plugins" ]; then
+          mkdir -p "$out/share/singularity/plugins"
+          cp -rs "$out/lib/singularity/plugins/." "$out/share/singularity/plugins/"
         fi
-        if [ -d "$out/share/applications" ]; then
-          rm -f "$out/share/applications/mimeinfo.cache"
-          ${pkgs.desktop-file-utils}/bin/update-desktop-database "$out/share/applications"
-        fi
+        # The loader checks beside each manifest before the system libdirs.
+        for kind in cards widgets; do
+          for module in "$out/lib/singularity/$kind/"*.so; do
+            [ -f "$module" ] || continue
+            ln -s "$module" "$out/share/singularity/$kind/"
+          done
+        done
+        ${lib.optionalString usesMedia ''
+          exe="$out/bin/${name}"
+          real=$(readlink -f "$exe")
+          cp --remove-destination "$real" "$exe"
+          chmod u+w "$exe"
+          ${pkgs.patchelf}/bin/patchelf --add-rpath "${lib.makeLibraryPath mediaLibraries}" "$exe"
+        ''}
+        wrapProgram "$out/bin/${name}" "''${args[@]}"
+        ${lib.optionalString (id == "store") ''
+          wrapProgram "$out/bin/singularity-store-updates" "''${args[@]}"
+        ''}
+        # D-Bus activation needs the same environment as desktop launchers.
+        for service in "$out/share/dbus-1/services/"*.service; do
+          [ -f "$service" ] || continue
+          sed -i "s|^Exec=${unwrapped}/bin/|Exec=$out/bin/|" "$service"
+        done
       '';
-    };
-
-  defaultDesktop = makeSingularityDesktop {
-    src = inputs.singularity-desktop-src;
-    labwcPackage = defaultLabwc;
-  };
-  defaultApplications = makeApplicationPackages defaultDesktop;
+    }
+  );
 in
-{
-  default = makeAggregate defaultDesktop defaultApplications;
-  singularity-desktop-core = defaultDesktop;
+applications
+// {
+  singularity-desktop-core = core;
+  default = pkgs.symlinkJoin {
+    name = "singularity-desktop-${version}";
+    inherit meta;
+    paths = [ core ] ++ lib.attrValues applications;
+    passthru = core.passthru // {
+      inherit applications;
+    };
+    postBuild = ''
+      ${databases}
+      wrapProgram "$out/bin/singularity-desktop" ${dataDefaults} --prefix PATH : "$out/bin" --prefix XDG_DATA_DIRS : "$out/share"
+    '';
+    nativeBuildInputs = [ pkgs.makeWrapper ];
+  };
 }
-// defaultApplications

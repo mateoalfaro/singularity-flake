@@ -5,18 +5,34 @@
 }:
 
 let
-  # Match the 0.5 tag and both diff_files in labwc's scenefx.wrap.
-  # Meson cannot download or patch the wrap in the Nix sandbox.
-  scenefx = pkgs.scenefx.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [
-      "${src}/subprojects/packagefiles/scenefx-liquid.patch"
-      "${src}/subprojects/packagefiles/scenefx-software-sync.patch"
-    ];
+  # Apply the compositor fork's patches to the same wlroots in both
+  # consumers. The Meson fallback would fetch these projects at build time.
+  patch = name: "${src}/subprojects/packagefiles/${name}.patch";
+  wlroots = pkgs.wlroots_0_20.overrideAttrs (old: {
+    patches =
+      (old.patches or [ ])
+      ++ map patch [
+        "wlroots-six-hotplug"
+        "wlroots-wayland-pointer-lock"
+        "wlroots-layer-shell-bounds"
+      ];
+  });
+  scenefx = (pkgs.scenefx.override { wlroots_0_20 = wlroots; }).overrideAttrs (old: {
+    patches =
+      (old.patches or [ ])
+      ++ map patch [
+        "scenefx-liquid"
+        "scenefx-software-sync"
+        "scenefx-blur-clip-region"
+        "scenefx-offscreen-allocator"
+        "scenefx-effects-alloc-once"
+        "scenefx-atmosphere"
+      ];
   });
 in
 pkgs.stdenv.mkDerivation {
-  pname = "singularity-labwc";
-  version = "0-unstable-2026-10-17";
+  pname = "sinty-compositor";
+  version = "0-unstable-2026-12-25";
 
   inherit src;
 
@@ -27,18 +43,14 @@ pkgs.stdenv.mkDerivation {
   # The fork's gesture test includes config/rcxml.h, which includes cairo and
   # pango headers, but its Meson test dependency list omits both.
   postPatch = ''
-    # The XWayland scaling code uses the POSIX strtok_r API. Meson builds
-    # labwc as strict C11, which hides its declaration without a feature macro.
-    substituteInPlace src/xwayland-scale.c \
-      --replace-fail \
-        '#include <assert.h>' \
-        $'#define _POSIX_C_SOURCE 200809L\n#include <assert.h>'
-
     substituteInPlace t/meson.build \
       --replace-fail \
         $'  wlroots,\n]' \
         $'  wlroots,\n  wayland_server,\n  cairo,\n  pangocairo,\n]'
   '';
+
+  # Strict C11 hides clock_gettime and strtok_r without a feature macro.
+  env.NIX_CFLAGS_COMPILE = "-D_DEFAULT_SOURCE";
 
   nativeBuildInputs = with pkgs; [
     meson
@@ -52,7 +64,7 @@ pkgs.stdenv.mkDerivation {
   nativeCheckInputs = [ pkgs.cmocka ];
 
   buildInputs = with pkgs; [
-    wlroots_0_20
+    wlroots
     # SceneFX is the fork's scene-graph renderer (blur/glass). Its
     # meson wrap would require network downloads, which the sandbox
     # forbids; the patched package above exposes the same scenefx-0.5.pc
@@ -93,6 +105,6 @@ pkgs.stdenv.mkDerivation {
       "x86_64-linux"
       "aarch64-linux"
     ];
-    mainProgram = "labwc";
+    mainProgram = "sinty-compositor";
   };
 }

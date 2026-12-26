@@ -1,12 +1,11 @@
 {
-  description = "Singularity Desktop — A Wayland desktop environment built on GTK4 and labwc";
+  description = "Singularity Desktop — A Wayland desktop environment built with Foundation and the Sinty compositor";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
 
-    # Last GTK4/Vala revision before upstream switched to the Foundation SDK.
     singularity-desktop-src = {
-      url = "git+https://github.com/singularityos-lab/singularity-desktop.git?submodules=1&rev=42e4fca351cadd6c77fe5cf644fcd906000cf836";
+      url = "git+https://github.com/singularityos-lab/singularity-desktop.git?submodules=1";
       flake = false;
     };
   };

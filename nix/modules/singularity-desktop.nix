@@ -15,8 +15,7 @@ let
   cfg = config.programs.singularity-desktop;
   gcfg = cfg.greeter;
   cacheSubstituter = "https://singularity-flake.cachix.org";
-  cachePublicKey =
-    "singularity-flake.cachix.org-1:VuMgdHdcA0CNCZiX05SEqR/e78PGf3obmZI/2zI4CEo=";
+  cachePublicKey = "singularity-flake.cachix.org-1:VuMgdHdcA0CNCZiX05SEqR/e78PGf3obmZI/2zI4CEo=";
   defaultPackage = package pkgs;
   defaultApplications = applications pkgs;
   usingDefaultPackage = cfg.package == defaultPackage;
@@ -32,8 +31,7 @@ let
     && !(lib.elem (applicationId application) excludedApplicationIds)
   ) defaultApplications;
   selectedDefaultApplications =
-    requiredDefaultApplications
-    ++ lib.optionals cfg.core-apps.enable enabledOptionalApplications;
+    requiredDefaultApplications ++ lib.optionals cfg.core-apps.enable enabledOptionalApplications;
   displayManagerXdgDataDirs = lib.concatStringsSep ":" (
     lib.filter (s: s != "") [
       "${config.services.displayManager.sessionData.desktops}/share"
@@ -41,18 +39,6 @@ let
       (toString (config.services.displayManager.generic.environment.XDG_DATA_DIRS or ""))
     ]
   );
-
-  # Shared cursor detection
-  cursorProbe = ''
-    for drv in /sys/class/drm/card[0-9]*/device/driver; do
-        [ -e "$drv" ] || continue
-        case "$(basename "$(readlink -f "$drv")")" in
-            virtio*|qxl|vmwgfx|bochs-drm|cirrus|vboxvideo|simpledrm|nvidia*)
-                export WLR_NO_HARDWARE_CURSORS="''${WLR_NO_HARDWARE_CURSORS:-1}"
-                break ;;
-        esac
-    done
-  '';
 
   session-launcher = pkgs.writeShellScript "singularity-greeter-session-launcher" ''
     if [ "$#" -ne 1 ]; then
@@ -170,34 +156,31 @@ let
     exec ${pkgs.runtimeShell} -c "exec $clean_exec"
   '';
 
-  greeter-session = pkgs.writeShellScript "singularity-greeter-session" ''
-    export GDK_BACKEND=wayland
-    export GSK_RENDERER=gl
-    export GTK_A11Y=none
+  start-greeter = pkgs.writeShellScript "singularity-start-greeter" ''
+    export PATH="${cfg.package}/bin''${PATH:+:$PATH}"
     export SINGULARITY_GREETER_SESSION_DIR="${config.services.displayManager.sessionData.desktops}/share/wayland-sessions"
     export SINGULARITY_GREETER_SESSION_LAUNCHER="${session-launcher}"
-    ${cursorProbe}
-    exec "${cfg.package}/bin/singularity-greeter"
-  '';
-
-  start-greeter = pkgs.writeShellScript "singularity-start-greeter" ''
-    export PATH="${cfg.package}/bin:''${PATH:+:$PATH}"
-    ${cursorProbe}
     ${lib.optionalString (gcfg.background != null) ''
-      export SINGULARITY_GREETER_BACKGROUND="${gcfg.background}"
+      export SINGULARITY_GREETER_BACKGROUND=${lib.escapeShellArg "${gcfg.background}"}
     ''}
-    exec labwc -s ${greeter-session}
+    if [ -x "${cfg.package}/bin/singularity-session" ]; then
+      exec "${cfg.package}/bin/singularity-session" greeter
+    fi
+    # Keep custom packages using the original greeter interface working.
+    exec "${cfg.package}/bin/labwc" -S "${cfg.package}/bin/singularity-greeter"
   '';
 in
 {
-  options.singularity-flake.cache.enable = lib.mkEnableOption "the Singularity Desktop binary cache" // {
-    default = true;
-    description = ''
-      Enable the Singularity Desktop binary cache. The cache is managed by
-      the Singularity Desktop project and can be disabled if you do not want
-      to trust or use it.
-    '';
-  };
+  options.singularity-flake.cache.enable =
+    lib.mkEnableOption "the Singularity Desktop binary cache"
+    // {
+      default = true;
+      description = ''
+        Enable the Singularity Desktop binary cache. The cache is managed by
+        the Singularity Desktop project and can be disabled if you do not want
+        to trust or use it.
+      '';
+    };
 
   options.programs.singularity-desktop = {
     enable = lib.mkEnableOption "Singularity Desktop Environment";
@@ -238,15 +221,17 @@ in
       '';
     };
 
-    core-apps.enable = lib.mkEnableOption ''
-      installation of the optional Singularity application suite (calculator,
-      calendar, edit, git, leafs, monitor, music, photos, store, videos,
-      write). Singularity Files remains installed when this is false because
-      it provides the FileChooser portal. Individual optional applications
-      can still be removed with <option>excludePackages</option>
-    '' // {
-      default = true;
-    };
+    core-apps.enable =
+      lib.mkEnableOption ''
+        installation of the optional Singularity application suite (calculator,
+        calendar, edit, git, leafs, monitor, music, photos, store, videos,
+        write). Singularity Files remains installed when this is false because
+        it provides the FileChooser portal. Individual optional applications
+        can still be removed with <option>excludePackages</option>
+      ''
+      // {
+        default = true;
+      };
 
     greeter = {
       enable = lib.mkEnableOption ''
@@ -310,6 +295,9 @@ in
       environment.systemPackages = lib.mkIf usingDefaultPackage selectedDefaultApplications;
 
       systemd.packages = [ cfg.package ];
+      services.dbus.packages = [ cfg.package ];
+      security.pam.services.singularity-lockscreen = { };
+      hardware.graphics.enable = lib.mkDefault true;
 
       systemd.user.targets.singularity-session = {
         description = "Singularity compositor session";
@@ -337,7 +325,10 @@ in
 
       xdg.portal = {
         enable = true;
-        extraPortals = [ cfg.package ];
+        extraPortals = [
+          cfg.package
+          pkgs.xdg-desktop-portal-gtk
+        ];
         # Let the package provide only the Singularity-specific routing
         # policy. mkDefault composes this with another DE's package-owned
         # portal config instead of replacing it.

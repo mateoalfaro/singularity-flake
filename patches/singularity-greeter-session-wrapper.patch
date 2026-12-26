@@ -1,6 +1,6 @@
---- a/subprojects/singularity-greeter/src/greeter_main.c
-+++ b/subprojects/singularity-greeter/src/greeter_main.c
-@@ -46,6 +46,10 @@
+--- a/src/greeter_main.c
++++ b/src/greeter_main.c
+@@ -48,6 +48,10 @@
  struct g_session {
      char name[128];
      char exec[1024];
@@ -11,7 +11,7 @@
  };
  static struct g_session sessions[32];
  static int n_sessions = 0, sel_session = 0;
-@@ -487,18 +491,94 @@
+@@ -840,18 +844,94 @@
      begin_authentication();
  }
  
@@ -112,16 +112,16 @@
      greetd_send_object(b);
  }
  
-@@ -637,7 +717,7 @@
-                     awaiting_auth = false;
-                     auth_prompt_waiting = false;
-                     remember_login();
+@@ -1014,7 +1094,7 @@
+                         remember_login();
+                         keyd_attach(users[sel_user].username);
+                     }
 -                    if (n_sessions > 0) greetd_start_session(sessions[sel_session].exec);
 +                    if (n_sessions > 0) greetd_start_session(&sessions[sel_session]);
                      wl_display_flush(display);
                      if (preview || outputs == NULL) running = false;
                      else begin_handoff();
-@@ -725,7 +805,14 @@
+@@ -1119,7 +1199,14 @@
  }
  
  static cairo_surface_t *load_user_bg(const char *user) {
@@ -137,7 +137,15 @@
      if (bg) return bg;
  
      char acc[600];
-@@ -809,14 +896,28 @@
+@@ -1182,5 +1269,7 @@
+ static void load_sessions(void) {
++    const char *session_dir = getenv("SINGULARITY_GREETER_SESSION_DIR");
+     const char *dirs[] = {
++        session_dir && *session_dir ? session_dir : "/run/current-system/sw/share/wayland-sessions",
+         "/opt/local/share/wayland-sessions",
+         "/usr/local/share/wayland-sessions",
+         "/usr/share/wayland-sessions",
+@@ -1197,14 +1286,28 @@
              if (g_key_file_load_from_file(kf, full, G_KEY_FILE_NONE, NULL)) {
                  char *exec = g_key_file_get_string(kf, "Desktop Entry", "Exec", NULL);
                  char *nm = g_key_file_get_string(kf, "Desktop Entry", "Name", NULL);
