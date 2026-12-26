@@ -563,6 +563,15 @@ EOF
           done
   '';
 
+  # Vetro caches GIR metadata while Ninja generates the application UIs.
+  # The default home directory is unwritable in the build sandbox.
+  preBuild = ''
+    export XDG_DATA_HOME="$TMPDIR/vetro-data"
+    # Without GTK metadata, short names such as Button can match a
+    # Singularity class ending in Button (e.g. TabButton).
+    export VETRO_GIR_PATH="${pkgs.gtk4.dev}/share/gir-1.0"
+  '';
+
   # Upstream declares its unit/integration tests in Meson. Run them as part
   # of the package build so source updates cannot silently bypass the suite.
   doCheck = true;
@@ -577,6 +586,9 @@ EOF
   ];
 
   preCheck = ''
+    # Verify Vetro resolved an unqualified Button to the GTK widget.
+    grep -F 'class="GtkButton" id="play_btn"' subprojects/singularity-music/ui/now_playing.ui >/dev/null
+
     export GSETTINGS_SCHEMA_DIR="${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}/glib-2.0/schemas"
     export XDG_DATA_DIRS="${pkgs.shared-mime-info}/share''${XDG_DATA_DIRS:+:$XDG_DATA_DIRS}"
     export LD_LIBRARY_PATH="${pkgs.libglvnd}/lib''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"

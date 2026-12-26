@@ -7,7 +7,10 @@
 
 let
   applicationPackageNames = map (id: "singularity-${id}") applicationIds;
-  vetro = import ./vetro.nix { inherit pkgs nixpkgs; };
+  vetro = import ./vetro.nix {
+    inherit pkgs;
+    src = "${inputs.singularity-desktop-src}/subprojects/vetro";
+  };
   gestureRuntime = import ./gesture-runtime.nix { inherit pkgs; };
   defaultLabwc = import ./labwc.nix {
     inherit pkgs nixpkgs;

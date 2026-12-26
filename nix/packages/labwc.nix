@@ -5,20 +5,18 @@
 }:
 
 let
-  # Upstream's scenefx.wrap pins the 0.5 tag with a liquid-glass diff
-  # (subprojects/packagefiles/scenefx-liquid.patch) that adds
-  # wlr_scene_blur_set_liquid and the liquid shader. The stock nixpkgs
-  # package is the same tag without the diff, so apply the diff here
-  # rather than let the sandboxed meson wrap fetch it.
-  scenefx = pkgs.scenefx_0_5.overrideAttrs (old: {
+  # Match the 0.5 tag and both diff_files in labwc's scenefx.wrap.
+  # Meson cannot download or patch the wrap in the Nix sandbox.
+  scenefx = pkgs.scenefx.overrideAttrs (old: {
     patches = (old.patches or [ ]) ++ [
       "${src}/subprojects/packagefiles/scenefx-liquid.patch"
+      "${src}/subprojects/packagefiles/scenefx-software-sync.patch"
     ];
   });
 in
 pkgs.stdenv.mkDerivation {
   pname = "singularity-labwc";
-  version = "0-unstable-2026-09-13";
+  version = "0-unstable-2026-10-17";
 
   inherit src;
 

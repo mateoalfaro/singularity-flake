@@ -126,7 +126,7 @@ for every desktop.
 ## Inputs
 
 - `nixpkgs` — pinned to `nixos-unstable`.
-- `singularity-desktop-src` — tracks the latest commit of [singularityos-lab/singularity-desktop](https://github.com/singularityos-lab/singularity-desktop) with submodules. The package builds the labwc revision pinned by that source tree, so the compositor and desktop cannot drift independently.
+- `singularity-desktop-src` — pins [the last GTK4/Vala revision](https://github.com/singularityos-lab/singularity-desktop/commit/42e4fca351cadd6c77fe5cf644fcd906000cf836) with submodules. Later revisions use the Foundation SDK and a different build system. The package builds the labwc revision pinned by that source tree, so the compositor and desktop cannot drift independently.
 
 For local development against the `singularity-desktop` checkout in this
 repository (including its checked-out labwc submodule), override the source:
@@ -138,7 +138,7 @@ nix build .#singularity-desktop-core \
 
 ## Updating inputs
 
-To update inputs manually:
+To update nixpkgs, run the following command. The desktop revision stays pinned in `flake.nix` until the packaging is ported to Foundation.
 
 ```sh
 nix flake update

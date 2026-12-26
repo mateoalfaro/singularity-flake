@@ -1,15 +1,9 @@
-{ pkgs, nixpkgs }:
+{ pkgs, src }:
 
-pkgs.buildGoModule rec {
+pkgs.buildGoModule {
   pname = "vetro";
-  version = "0-unstable-2026-06-05";
-
-  src = pkgs.fetchFromGitHub {
-    owner = "singularityos-lab";
-    repo = "vetro";
-    rev = "0a7bd367676f67e1c15a304ba135fe6fecdbc604";
-    hash = "sha256-BxAmyP6IqmqHEBmxKIRw0QMt14y/0CMOUab546xVYyQ=";
-  };
+  version = "0-unstable-2026-10-12";
+  inherit src;
 
   vendorHash = "sha256-BKIYil3eWmwqIUf/46LY426uBN7qrVaqWX3YvODj8gc=";
 
@@ -25,6 +19,6 @@ pkgs.buildGoModule rec {
   meta = {
     description = "Declarative GTK4 UI transpiler";
     homepage = "https://github.com/singularityos-lab/vetro";
-    license = nixpkgs.lib.licenses.mit;
+    license = pkgs.lib.licenses.mit;
   };
 }
