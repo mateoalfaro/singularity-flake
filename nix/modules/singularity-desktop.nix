@@ -12,14 +12,17 @@
 }:
 
 let
-  cfg = config.programs.singularity-desktop;
+  cfg = config.programs.sinty-desktop;
   gcfg = cfg.greeter;
   cacheSubstituter = "https://singularity-flake.cachix.org";
   cachePublicKey = "singularity-flake.cachix.org-1:VuMgdHdcA0CNCZiX05SEqR/e78PGf3obmZI/2zI4CEo=";
   defaultPackage = package pkgs;
   defaultApplications = applications pkgs;
   usingDefaultPackage = cfg.package == defaultPackage;
-  applicationId = application: application.passthru.singularityAppId or (lib.getName application);
+  applicationId =
+    application:
+    application.passthru.sintyAppId or application.passthru.singularityAppId
+      or (lib.getName application);
   excludedApplicationIds = map applicationId cfg.excludePackages;
   requiredApplicationIds = [ "files" ];
   requiredDefaultApplications = lib.filter (
@@ -171,26 +174,42 @@ let
   '';
 in
 {
-  options.singularity-flake.cache.enable =
-    lib.mkEnableOption "the Singularity Desktop binary cache"
-    // {
-      default = true;
-      description = ''
-        Enable the Singularity Desktop binary cache. The cache is managed by
-        the Singularity Desktop project and can be disabled if you do not want
-        to trust or use it.
-      '';
-    };
+  # Alias individual options so existing definitions, priorities and reads
+  # still work when configurations mix the old and new namespaces.
+  imports =
+    let
+      alias = from: to: lib.mkAliasOptionModule (lib.splitString "." from) (lib.splitString "." to);
+      desktopAlias = path: alias "programs.singularity-desktop.${path}" "programs.sinty-desktop.${path}";
+    in
+    [ (alias "singularity-flake.cache.enable" "sinty-flake.cache.enable") ]
+    ++ map desktopAlias [
+      "enable"
+      "package"
+      "excludePackages"
+      "core-apps.enable"
+      "greeter.enable"
+      "greeter.user"
+      "greeter.background"
+    ];
 
-  options.programs.singularity-desktop = {
-    enable = lib.mkEnableOption "Singularity Desktop Environment";
+  options.sinty-flake.cache.enable = lib.mkEnableOption "the Sinty Desktop binary cache" // {
+    default = true;
+    description = ''
+      Enable the Sinty Desktop binary cache. The cache is managed by
+      the Sinty Desktop project and can be disabled if you do not want
+      to trust or use it.
+    '';
+  };
+
+  options.programs.sinty-desktop = {
+    enable = lib.mkEnableOption "Sinty Desktop Environment";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = defaultPackage;
       defaultText = lib.literalExpression defaultText;
       description = ''
-        The singularity-desktop package to use. Defaults to the package
+        The sinty-desktop package to use. Defaults to the package
         provided by this flake. Custom packages must provide the session and
         greeter executables used by this module, including
         <filename>bin/singularity-labwc-session</filename>,
@@ -206,16 +225,16 @@ in
       default = [ ];
       example = lib.literalExpression ''
         with pkgs; [
-          singularity-calculator
-          singularity-music
-          singularity-store
+          sinty-calculator
+          sinty-music
+          sinty-store
         ]
       '';
       description = ''
-        Packages from the default Singularity application set that should not
+        Packages from the default Sinty application set that should not
         be installed. This option is supported when using the desktop package
         provided by this flake. Packages that are not part of the default
-        application set are ignored. <literal>singularity-files</literal>
+        application set are ignored. <literal>sinty-files</literal>
         cannot be excluded because it implements the desktop's FileChooser
         portal.
       '';
@@ -223,9 +242,9 @@ in
 
     core-apps.enable =
       lib.mkEnableOption ''
-        installation of the optional Singularity application suite (calculator,
+        installation of the optional Sinty application suite (calculator,
         calendar, edit, git, leafs, monitor, music, photos, store, videos,
-        write). Singularity Files remains installed when this is false because
+        write). Sinty Files remains installed when this is false because
         it provides the FileChooser portal. Individual optional applications
         can still be removed with <option>excludePackages</option>
       ''
@@ -235,8 +254,8 @@ in
 
     greeter = {
       enable = lib.mkEnableOption ''
-        the Singularity greeter on top of greetd. This replaces your display
-        manager with greetd launching the Singularity greeter; disable any
+        the Sinty greeter on top of greetd. This replaces your display
+        manager with greetd launching the Sinty greeter; disable any
         active display manager (gdm/sddm/lightdm) when enabling this
       '';
 
@@ -267,21 +286,21 @@ in
           the <literal>greeter</literal> user cannot read.
 
           If null, the greeter falls back to the user's AccountsService
-          wallpaper (when readable) or the stock Singularity wallpaper.
+          wallpaper (when readable) or the stock Sinty wallpaper.
         '';
       };
     };
   };
 
   config = lib.mkMerge [
-    (lib.mkIf config.singularity-flake.cache.enable {
+    (lib.mkIf config.sinty-flake.cache.enable {
       nix.settings = {
         extra-substituters = [ cacheSubstituter ];
         extra-trusted-public-keys = [ cachePublicKey ];
       };
     })
 
-    # Make the default applications available as pkgs.singularity-* so option
+    # Make the default applications available as pkgs.sinty-* so option
     # values can use the same `with pkgs; [ ... ]` style as NixOS's GNOME
     # module. Register the overlay whenever this module is imported so those
     # attributes are also available while evaluating the option values.
@@ -300,7 +319,7 @@ in
       hardware.graphics.enable = lib.mkDefault true;
 
       systemd.user.targets.singularity-session = {
-        description = "Singularity compositor session";
+        description = "Sinty compositor session";
         documentation = [ "man:systemd.special(7)" ];
         bindsTo = [ "graphical-session.target" ];
         wants = [ "graphical-session-pre.target" ];
@@ -329,7 +348,7 @@ in
           cfg.package
           pkgs.xdg-desktop-portal-gtk
         ];
-        # Let the package provide only the Singularity-specific routing
+        # Let the package provide only the Sinty-specific routing
         # policy. mkDefault composes this with another DE's package-owned
         # portal config instead of replacing it.
         configPackages = lib.mkDefault [ cfg.package ];
@@ -359,16 +378,16 @@ in
         {
           assertion = !(lib.elem "files" excludedApplicationIds);
           message = ''
-            programs.singularity-desktop.excludePackages cannot contain
-            singularity-files: the Singularity portal advertises FileChooser
+            programs.sinty-desktop.excludePackages cannot contain
+            sinty-files: the Sinty portal advertises FileChooser
             and delegates that interface to the Files application.
           '';
         }
         {
           assertion = usingDefaultPackage || cfg.excludePackages == [ ];
           message = ''
-            programs.singularity-desktop.excludePackages is only supported
-            with the Singularity desktop package provided by this flake.
+            programs.sinty-desktop.excludePackages is only supported
+            with the Sinty desktop package provided by this flake.
             Custom packages are monolithic and cannot have bundled
             applications removed safely.
           '';
@@ -384,7 +403,7 @@ in
               )
             );
           message = ''
-            singularity-desktop.greeter launches its greeter through greetd,
+            programs.sinty-desktop.greeter launches its greeter through greetd,
             which must own VT 1. Disable your current display manager
             (services.displayManager.{gdm,sddm,lightdm}.enable = false)
             before enabling the greeter.

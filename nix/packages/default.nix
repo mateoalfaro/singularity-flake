@@ -30,14 +30,14 @@ let
     ) components
   );
   meta = {
-    description = "Singularity Desktop for Wayland, built with Foundation";
+    description = "Sinty Desktop for Wayland, built with Foundation";
     homepage = "https://github.com/singularityos-lab/singularity-desktop";
     license = lib.licenses.gpl3Plus;
     platforms = [
       "x86_64-linux"
       "aarch64-linux"
     ];
-    mainProgram = "singularity-desktop";
+    mainProgram = "sinty-desktop";
   };
   databases = ''
     schemas="$out/share/glib-2.0/schemas"
@@ -76,8 +76,15 @@ let
   mediaArgs = ''
     --prefix GST_PLUGIN_PATH_1_0 : "${lib.makeSearchPath "lib/gstreamer-1.0" mediaPlugins}"
   '';
+  # Upstream components still call the singularity-* commands. Link the new
+  # names after wrapping so both entry points get the same environment.
+  sintyCommands = ''
+    for command in "$out"/bin/singularity-*; do
+      ln -s "$(basename "$command")" "$out/bin/sinty-''${command##*/singularity-}"
+    done
+  '';
   core = pkgs.symlinkJoin {
-    name = "singularity-desktop-core-${version}";
+    name = "sinty-desktop-core-${version}";
     inherit meta;
     paths = systemComponents ++ [
       compositor
@@ -86,6 +93,7 @@ let
     ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     passthru = {
+      # Keep saved session selections and upstream portal routing intact.
       providedSessions = [ "singularity-desktop" ];
       labwcPackage = compositor;
     };
@@ -159,11 +167,12 @@ let
       wrapProgram "$out/bin/singularity-desktop" "''${runtime[@]}" "''${media[@]}"
       wrapProgram "$out/libexec/xdg-desktop-portal-singularity" "''${runtime[@]}"
 
+      ${sintyCommands}
       rm "$out/share/wayland-sessions/singularity.desktop"
       cat > "$out/share/wayland-sessions/singularity-desktop.desktop" <<EOF_SESSION
       [Desktop Entry]
-      Name=Singularity Desktop
-      Exec=$out/bin/singularity-labwc-session
+      Name=Sinty Desktop
+      Exec=$out/bin/sinty-labwc-session
       DesktopNames=Singularity
       Type=Application
       EOF_SESSION
@@ -198,10 +207,11 @@ let
     ];
     music = [ librespot ];
   };
-  applications = lib.genAttrs (map (id: "singularity-${id}") applicationIds) (
-    name:
+  applications = lib.genAttrs (map (id: "sinty-${id}") applicationIds) (
+    packageName:
     let
-      id = lib.removePrefix "singularity-" name;
+      id = lib.removePrefix "sinty-" packageName;
+      name = "singularity-${id}";
       unwrapped = build name;
       commands = providers.${id} or [ ];
       usesMedia = lib.elem id [
@@ -214,13 +224,16 @@ let
       ];
     in
     pkgs.symlinkJoin {
-      name = "${name}-${version}";
+      name = "${packageName}-${version}";
       paths = [ unwrapped ];
       nativeBuildInputs = [ pkgs.makeWrapper ];
-      passthru.singularityAppId = id;
+      passthru = {
+        sintyAppId = id;
+        singularityAppId = id;
+      };
       meta = meta // {
-        mainProgram = name;
-        description = "${name} from Singularity Desktop";
+        mainProgram = packageName;
+        description = "${packageName} from Sinty Desktop";
       };
       postBuild = ''
         ${databases}
@@ -253,6 +266,7 @@ let
         ${lib.optionalString (id == "store") ''
           wrapProgram "$out/bin/singularity-store-updates" "''${args[@]}"
         ''}
+        ${sintyCommands}
         # D-Bus activation needs the same environment as desktop launchers.
         for service in "$out/share/dbus-1/services/"*.service; do
           [ -f "$service" ] || continue
@@ -261,21 +275,29 @@ let
       '';
     }
   );
-in
-applications
-// {
-  singularity-desktop-core = core;
-  default = pkgs.symlinkJoin {
-    name = "singularity-desktop-${version}";
+  legacyNames = lib.mapAttrs' (
+    name: package: lib.nameValuePair "singularity-${lib.removePrefix "sinty-" name}" package
+  );
+  desktop = pkgs.symlinkJoin {
+    name = "sinty-desktop-${version}";
     inherit meta;
     paths = [ core ] ++ lib.attrValues applications;
     passthru = core.passthru // {
-      inherit applications;
+      # Preserve the original application map for callers enumerating its values.
+      applications = legacyNames applications;
+      sintyApplications = applications;
     };
     postBuild = ''
       ${databases}
       wrapProgram "$out/bin/singularity-desktop" ${dataDefaults} --prefix PATH : "$out/bin" --prefix XDG_DATA_DIRS : "$out/share"
+      # symlinkJoin points at the core package. Use the aggregate wrapper here.
+      ln -sfn singularity-desktop "$out/bin/sinty-desktop"
     '';
     nativeBuildInputs = [ pkgs.makeWrapper ];
   };
-}
+  packages = applications // {
+    sinty-desktop-core = core;
+    sinty-desktop = desktop;
+  };
+in
+packages // legacyNames packages // { default = desktop; }

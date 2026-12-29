@@ -1,5 +1,6 @@
-# singularity-flake
-Build the Foundation edition of [Singularity Desktop](https://github.com/singularityos-lab/singularity-desktop) with Nix, or enable it as a Wayland session on NixOS.
+# Sinty Desktop for NixOS
+
+Build the Foundation edition of [Sinty Desktop](https://github.com/singularityos-lab/singularity-desktop) with Nix, or enable it as a Wayland session on NixOS.
 
 The default package includes the desktop, Sinty compositor and 12 applications.
 The first build compiles Foundation 1.7.6, then uses Forge to build the shared
@@ -10,7 +11,7 @@ several GiB of RAM. On machines with limited memory, run
 ## Usage
 
 ```sh
-# Run the packaged Singularity Desktop binary directly without installing.
+# Run the packaged Sinty Desktop binary directly without installing.
 # This is useful for quick experiments, but it is not a full display-manager
 # session.
 nix run github:mateoalfaro/singularity-flake
@@ -23,84 +24,102 @@ nix build github:mateoalfaro/singularity-flake
 
 For a real desktop session, use the NixOS module. Add the flake to your inputs
 and enable it with a single option. This registers the session with an existing
-display manager. Enable the optional Singularity greeter below if the machine
+display manager. Enable the optional Sinty greeter below if the machine
 does not already have one.
 
 ```nix
 {
-  inputs.singularity-desktop.url = "github:mateoalfaro/singularity-flake";
+  inputs.sinty-desktop.url = "github:mateoalfaro/singularity-flake";
 
-  outputs = { self, nixpkgs, singularity-desktop, ... }: {
+  outputs = { self, nixpkgs, sinty-desktop, ... }: {
     nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
-        singularity-desktop.nixosModules.default
-        { programs.singularity-desktop.enable = true; }
+        sinty-desktop.nixosModules.default
+        { programs.sinty-desktop.enable = true; }
       ];
     };
   };
 }
 ```
 
+## Compatibility with Singularity Desktop
+
+Existing configurations continue to work. To migrate, use
+`programs.sinty-desktop` in place of `programs.singularity-desktop` and
+`sinty-flake.cache.enable` in place of `singularity-flake.cache.enable`.
+The old and new option names can be used together across modules.
+
+The flake and overlay expose the same packages under both prefixes. For
+example, `sinty-files` and `singularity-files` share a store path. Both
+command names work. Use `sinty-desktop` for the full desktop or
+`sinty-desktop-core` for the desktop without the application suite.
+
+The login menu shows **Sinty Desktop**. Keep
+`services.displayManager.defaultSession = "singularity-desktop";` if you
+select the session explicitly. Its ID, the upstream runtime identifiers,
+the `singularity-desktop-src` input, the repository URL and the Cachix
+endpoint remain unchanged.
+
 ## Configuration
 
 ```nix
+{ pkgs, ... }:
 {
-  programs.singularity-desktop = {
+  programs.sinty-desktop = {
     enable = true;
 
-    # Optional: you can also exclude bundled applications from the system profile.
+    # Optionally exclude bundled applications from the system profile.
     excludePackages = with pkgs; [
-      singularity-calculator
-      singularity-music
-      singularity-store
+      sinty-calculator
+      sinty-music
+      sinty-store
     ];
 
     # To keep only Files, replace excludePackages with this setting.
     # core-apps.enable = false;
 
     greeter = {
-      enable = true;   # enables the Singularity greeter via greetd (disabled by default)
+      enable = true;   # enables the Sinty greeter via greetd (disabled by default)
       # background = ./wallpaper.jpg;
     };
-
   };
 
-  # The Singularity Cachix binary cache is enabled by default. Set this to
+  # The Sinty Cachix binary cache is enabled by default. Set this to
   # false if you do not want to use or trust it.
-  # singularity-flake.cache.enable = false;
+  # sinty-flake.cache.enable = false;
 }
 ```
 
-`programs.singularity-desktop.excludePackages` accepts package values, like
-`environment.gnome.excludePackages`. Importing the Singularity NixOS module
-adds an overlay that exposes these default applications under `pkgs`:
+`programs.sinty-desktop.excludePackages` accepts package values, like
+`environment.gnome.excludePackages`. Importing the Sinty NixOS module
+adds an overlay that exposes the following applications under `pkgs`.
 
-- `singularity-files`
-- `singularity-calculator`
-- `singularity-calendar`
-- `singularity-edit`
-- `singularity-git`
-- `singularity-leafs`
-- `singularity-monitor`
-- `singularity-music`
-- `singularity-photos`
-- `singularity-store`
-- `singularity-videos`
-- `singularity-write`
+- `sinty-files`
+- `sinty-calculator`
+- `sinty-calendar`
+- `sinty-edit`
+- `sinty-git`
+- `sinty-leafs`
+- `sinty-monitor`
+- `sinty-music`
+- `sinty-photos`
+- `sinty-store`
+- `sinty-videos`
+- `sinty-write`
 
-`singularity-files` cannot be excluded: the Singularity portal advertises the
+`sinty-files` cannot be excluded because the Sinty portal advertises the
 FileChooser interface and delegates it to Files. Setting `core-apps.enable` to
 false therefore leaves Files installed while removing the other applications.
 
-When `programs.singularity-desktop.greeter.enable = true`, your desktop session
+When `programs.sinty-desktop.greeter.enable = true`, your desktop session
 is started by `greetd` on `tty1`. If you later switch to another display
 manager such as GDM with `nixos-rebuild switch` while still logged into that session,
 the existing `greetd` session will still be present in `tty1/tty2`.
 Reboot for the old session to disappear.
 This appears to be intended greetd behavior and cannot be fixed by this flake.
 
-For display manager changes such as `greetd` <-> `gdm`, prefer one of these:
+Use one of these approaches when changing display managers.
 
 - use `nixos-rebuild boot` and reboot
 - run `nixos-rebuild switch` from another TTY or over SSH
@@ -109,8 +128,8 @@ For display manager changes such as `greetd` <-> `gdm`, prefer one of these:
 
 ### Custom package requirements
 
-`programs.singularity-desktop.package` can be overridden, but the replacement
-package must provide the same runtime interface as the default package:
+`programs.sinty-desktop.package` can be overridden, but the replacement
+package must provide the following upstream runtime interfaces.
 
 - `bin/singularity-labwc-session`
 - `bin/singularity-desktop-session`
@@ -125,7 +144,7 @@ The portal configuration must be scoped to the package's desktop name. The
 module installs the package as an additional portal implementation and uses a
 low-priority `xdg.portal.configPackages` entry, so GNOME, KDE, Hyprland, Niri,
 and other desktop modules can retain their own portal configuration when they
-are used instead of Singularity. A replacement package must not provide a
+are used instead of Sinty. A replacement package must not provide a
 generic `share/xdg-desktop-portal/portals.conf` that changes portal selection
 for every desktop.
 
@@ -143,8 +162,8 @@ tests on both architectures. Forge support on ARM64 is experimental. Iride
 keeps its upstream C backend.
 
 ```sh
-nix build .#singularity-desktop-core
-nix build .#singularity-files
+nix build .#sinty-desktop-core
+nix build .#sinty-files
 nix flake check --no-build --all-systems
 nix flake check --max-jobs 1 --cores 2
 ```

@@ -11,9 +11,9 @@ let
   cachePublicKey = "singularity-flake.cachix.org-1:VuMgdHdcA0CNCZiX05SEqR/e78PGf3obmZI/2zI4CEo=";
   appIdsFrom =
     configuration:
-    map (application: application.passthru.singularityAppId) (
+    map (application: application.passthru.sintyAppId) (
       builtins.filter (
-        application: application ? passthru.singularityAppId
+        application: application ? passthru.sintyAppId
       ) configuration.environment.systemPackages
     );
   evaluate =
@@ -26,26 +26,45 @@ let
         module
       ];
     }).config;
+  packages = self.packages.${system};
+  overlay = self.overlays.default pkgs { };
+  legacyConfiguration = evaluate (
+    { pkgs, ... }: {
+      programs.singularity-desktop = {
+        enable = true;
+        package = pkgs.singularity-desktop-core;
+        excludePackages = [ pkgs.singularity-calculator ];
+        greeter = {
+          enable = true;
+          user = "legacy-greeter";
+          background = ../../README.md;
+        };
+      };
+      programs.sinty-desktop.excludePackages = [ pkgs.sinty-music ];
+      singularity-flake.cache.enable = false;
+      services.displayManager.defaultSession = "singularity-desktop";
+    }
+  );
   defaultConfiguration = evaluate {
-    programs.singularity-desktop.enable = true;
+    programs.sinty-desktop.enable = true;
   };
   cacheDisabledConfiguration = evaluate {
-    programs.singularity-desktop.enable = true;
-    singularity-flake.cache.enable = false;
+    programs.sinty-desktop.enable = true;
+    sinty-flake.cache.enable = false;
   };
   greeterConfiguration = evaluate {
-    programs.singularity-desktop = {
+    programs.sinty-desktop = {
       enable = true;
       greeter.enable = true;
     };
   };
   excludedConfiguration = evaluate (
     { pkgs, ... }: {
-      programs.singularity-desktop = {
+      programs.sinty-desktop = {
         enable = true;
         excludePackages = with pkgs; [
-          singularity-calculator
-          singularity-music
+          sinty-calculator
+          sinty-music
         ];
       };
     }
@@ -58,14 +77,14 @@ let
   };
   excludedFilesConfiguration = evaluate (
     { pkgs, ... }: {
-      programs.singularity-desktop = {
+      programs.sinty-desktop = {
         enable = true;
-        excludePackages = [ pkgs.singularity-files ];
+        excludePackages = [ pkgs.sinty-files ];
       };
     }
   );
   serviceOverridesConfiguration = evaluate {
-    programs.singularity-desktop.enable = true;
+    programs.sinty-desktop.enable = true;
     networking.networkmanager.enable = false;
     hardware.bluetooth.enable = false;
     services.upower.enable = false;
@@ -75,10 +94,10 @@ let
     security.rtkit.enable = false;
   };
   customConfiguration = evaluate {
-    programs.singularity-desktop = {
+    programs.sinty-desktop = {
       enable = true;
       package = pkgs.writeShellScriptBin "custom-singularity-desktop" "exit 0";
-      excludePackages = [ self.packages.${system}.singularity-calculator ];
+      excludePackages = [ packages.sinty-calculator ];
     };
   };
   defaultIds = appIdsFrom defaultConfiguration;
@@ -91,11 +110,43 @@ let
     assertion: !assertion.assertion
   ) customConfiguration.assertions;
   singularitySessionTarget = defaultConfiguration.systemd.user.targets.singularity-session;
-  applicationPackages = map (id: self.packages.${system}."singularity-${id}") applicationIds;
+  applicationPackages = map (id: packages."sinty-${id}") applicationIds;
 in
 {
   module-options =
-    assert self.packages.${system}.default.meta.mainProgram == "singularity-desktop";
+    assert packages.default == packages.sinty-desktop;
+    assert packages.default.meta.mainProgram == "sinty-desktop";
+    assert builtins.all
+      (
+        id:
+        let
+          current = "sinty-${id}";
+          legacy = "singularity-${id}";
+        in
+        packages.${current} == packages.${legacy}
+        && overlay.${current} == packages.${current}
+        && overlay.${legacy} == packages.${current}
+      )
+      (
+        applicationIds
+        ++ [
+          "desktop"
+          "desktop-core"
+        ]
+      );
+    assert builtins.all (
+      id:
+      packages.default.applications."singularity-${id}".singularityAppId == id
+      && packages.default.sintyApplications."sinty-${id}".meta.mainProgram == "sinty-${id}"
+    ) applicationIds;
+    assert defaultConfiguration.programs.singularity-desktop.enable;
+    assert legacyConfiguration.programs.sinty-desktop.package == packages.sinty-desktop-core;
+    assert legacyConfiguration.programs.sinty-desktop.greeter.background == ../../README.md;
+    assert legacyConfiguration.services.greetd.settings.default_session.user == "legacy-greeter";
+    assert !legacyConfiguration.sinty-flake.cache.enable;
+    assert appIdsFrom legacyConfiguration == excludedIds;
+    assert builtins.elem "singularity-desktop"
+      legacyConfiguration.services.displayManager.sessionData.sessionNames;
     assert builtins.elem cacheSubstituter (defaultConfiguration.nix.settings.extra-substituters or [ ]);
     assert builtins.elem cachePublicKey (
       defaultConfiguration.nix.settings.extra-trusted-public-keys or [ ]
@@ -139,30 +190,30 @@ in
     assert !serviceOverridesConfiguration.security.rtkit.enable;
     assert singularitySessionTarget.bindsTo == [ "graphical-session.target" ];
     assert singularitySessionTarget.wants == [ "graphical-session-pre.target" ];
-    pkgs.runCommand "singularity-desktop-module-options" { } ''
+    pkgs.runCommand "sinty-desktop-module-options" { } ''
       touch $out
     '';
 
   cached-packages =
-    pkgs.runCommand "singularity-desktop-cached-packages"
+    pkgs.runCommand "sinty-desktop-cached-packages"
       {
-        paths = builtins.attrValues self.packages.${system};
+        paths = pkgs.lib.unique (builtins.attrValues packages);
       }
       ''
         mkdir -p $out
-        echo "Cached all singularity-desktop packages ($(echo "$paths" | wc -w) store paths)"
+        echo "Cached all sinty-desktop packages ($(echo "$paths" | wc -w) store paths)"
       '';
 
   package-layout =
-    pkgs.runCommand "singularity-desktop-package-layout"
+    pkgs.runCommand "sinty-desktop-package-layout"
       {
-        core = self.packages.${system}.singularity-desktop-core;
-        calculator = self.packages.${system}.singularity-calculator;
-        files = self.packages.${system}.singularity-files;
-        git = self.packages.${system}.singularity-git;
-        store = self.packages.${system}.singularity-store;
-        write = self.packages.${system}.singularity-write;
-        aggregate = self.packages.${system}.default;
+        core = packages.sinty-desktop-core;
+        calculator = packages.sinty-calculator;
+        files = packages.sinty-files;
+        git = packages.sinty-git;
+        store = packages.sinty-store;
+        write = packages.sinty-write;
+        aggregate = packages.default;
         applications = pkgs.lib.concatStringsSep " " applicationPackages;
       }
       ''
@@ -173,7 +224,9 @@ in
           app_id="''${app_ids[$index]}"
           app_path="''${app_paths[$index]}"
 
+          test ! -e "$core/bin/sinty-$app_id"
           test ! -e "$core/bin/singularity-$app_id"
+          test "$app_path/bin/sinty-$app_id" -ef "$app_path/bin/singularity-$app_id"
           test -x "$aggregate/bin/singularity-$app_id"
 
           # Every split application wrapper must expose its own data directory.
@@ -202,9 +255,12 @@ in
           test -f "$directory/lib$plugin.so"
         done
 
+        for command in "$aggregate"/bin/singularity-*; do
+          test "$command" -ef "$aggregate/bin/sinty-''${command##*/singularity-}"
+        done
         # Smoke-test the Foundation session dispatcher without starting a compositor.
         status=0
-        "$core/bin/singularity-session" >usage 2>&1 || status=$?
+        "$core/bin/sinty-session" >usage 2>&1 || status=$?
         test "$status" = 2
         grep -F 'usage: singularity-session' usage
         "$core/bin/sinty-compositor" --version
@@ -213,8 +269,10 @@ in
           singularity-splash singularity-shortcut labwc; do
           test -x "$core/bin/$name"
         done
-        grep -Fx "Exec=$core/bin/singularity-labwc-session" \
-          "$core/share/wayland-sessions/singularity-desktop.desktop"
+        session="$core/share/wayland-sessions/singularity-desktop.desktop"
+        grep -Fx "Name=Sinty Desktop" "$session"
+        grep -Fx "Exec=$core/bin/sinty-labwc-session" "$session"
+        grep -Fx "DesktopNames=Singularity" "$session"
         grep -Fx "libexecdir=$core/libexec" "$core/share/singularity/session.conf"
         for service in singularity-polkit-agent xdg-desktop-portal-singularity; do
           test -x "$core/libexec/$service"

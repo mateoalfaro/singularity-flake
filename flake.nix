@@ -1,5 +1,5 @@
 {
-  description = "Singularity Desktop — A Wayland desktop environment built with Foundation and the Sinty compositor";
+  description = "Sinty Desktop — A Wayland desktop environment built with Foundation and the Sinty compositor";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
@@ -19,7 +19,7 @@
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems f;
       applicationIds = import ./nix/applications.nix;
-      applicationPackageNames = map (id: "singularity-${id}") applicationIds;
+      applicationPackageNames = map (id: "sinty-${id}") applicationIds;
     in
     {
       packages = forAllSystems (
@@ -44,24 +44,30 @@
 
       overlays.default =
         final: _prev:
-        builtins.listToAttrs (
-          map (name: {
-            inherit name;
-            value = self.packages.${final.stdenv.hostPlatform.system}.${name};
-          }) applicationPackageNames
-        )
-        // {
-          singularity-desktop = self.packages.${final.stdenv.hostPlatform.system}.default;
-          singularity-desktop-core =
-            self.packages.${final.stdenv.hostPlatform.system}.singularity-desktop-core;
-        };
+        let
+          # Compute keys without forcing final.stdenv during overlay construction.
+          names =
+            nixpkgs.lib.concatMap
+              (id: [
+                "sinty-${id}"
+                "singularity-${id}"
+              ])
+              (
+                applicationIds
+                ++ [
+                  "desktop"
+                  "desktop-core"
+                ]
+              );
+        in
+        nixpkgs.lib.genAttrs names (name: self.packages.${final.stdenv.hostPlatform.system}.${name});
 
       nixosModules.default = import ./nix/modules/singularity-desktop.nix {
-        package = pkgs: self.packages.${pkgs.stdenv.hostPlatform.system}.singularity-desktop-core;
+        package = pkgs: self.packages.${pkgs.stdenv.hostPlatform.system}.sinty-desktop-core;
         applications =
           pkgs: map (name: self.packages.${pkgs.stdenv.hostPlatform.system}.${name}) applicationPackageNames;
         overlay = self.overlays.default;
-        defaultText = "inputs.singularity-desktop.packages.\${pkgs.system}.singularity-desktop-core";
+        defaultText = "inputs.sinty-desktop.packages.\${pkgs.system}.sinty-desktop-core";
       };
     };
 }
