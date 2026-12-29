@@ -13,7 +13,33 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: diff
+        name: Check for documentation-only changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Compare the PR merge commit with its base, or the entire push with
+          # the previous tip. A missing base or a diff error requires a build.
+          if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
+             git diff --quiet --no-renames "$BASE_SHA" "$GITHUB_SHA" -- . ':(exclude)*.md' ':(exclude)docs/**'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
   linux:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     name: Build and test (${{ matrix.system }})
     strategy:
       fail-fast: false
@@ -25,14 +51,16 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: DeterminateSystems/nix-installer-action@v16
+      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+        with:
+          determinate: false
 
       - name: Configure Cachix
-        uses: cachix/cachix-action@v16
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: singularity-flake
           authToken: ${{ github.event_name == 'push' && secrets.CACHIX_AUTH_TOKEN || '' }}
@@ -47,8 +75,19 @@ jobs:
 
   # Keep a single required check for branch protection across both runners.
   build:
-    needs: linux
+    needs: [changes, linux]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.linux.result }}" = success
+      - name: Verify the required jobs
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          LINUX: ${{ needs.linux.result }}
+        run: |
+          test "$CHANGES" = success
+          if [[ "$DOCS_ONLY" == true ]]; then
+            test "$LINUX" = skipped
+          else
+            test "$LINUX" = success
+          fi
