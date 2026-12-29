@@ -2,9 +2,9 @@
 Build the Foundation edition of [Singularity Desktop](https://github.com/singularityos-lab/singularity-desktop) with Nix, or enable it as a Wayland session on NixOS.
 
 The default package includes the desktop, Sinty compositor and 12 applications.
-The first build compiles the shared SIT and libsinty libraries, then builds
-programs and plugins separately. Foundation can use several GiB of RAM per
-compiler process. On machines with limited memory, run
+The first build compiles Foundation 1.7.6, then uses Forge to build the shared
+SIT and libsinty libraries, programs and plugins. Each compiler process can use
+several GiB of RAM. On machines with limited memory, run
 `nix build --max-jobs 1 --cores 2` to build one derivation at a time.
 
 ## Usage
@@ -133,9 +133,14 @@ for every desktop.
 
 The flake tracks `nixos-unstable` and upstream `master` with submodules.
 `flake.lock` records both commits. The desktop source supplies the component
-manifest, compositor patches, toolkit and application sources. The build uses
-Foundation SDK 1.7.2, Zig 0.16 and Clang. It requires no container or system
-installation.
+manifest, compositor patches, toolkit and application sources. The build also
+uses Zig 0.16 and Clang. It requires no container or system installation.
+
+`nix/packages/foundation.nix` pins the Foundation 1.7.6 source by commit and
+hash. The 1.7.5 SDK bootstraps the compiler and downloads the locked registry
+packages. Foundation 1.7.6 uses Forge for the desktop components and session
+tests on both architectures. Forge support on ARM64 is experimental. Iride
+keeps its upstream C backend.
 
 ```sh
 nix build .#singularity-desktop-core

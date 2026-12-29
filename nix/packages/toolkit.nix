@@ -115,7 +115,7 @@ let
         (cd "$package"
          foundationc package resolve .
          foundationc build-library . -o "$TMPDIR/bundle" --kind shared --abi fn \
-           --triple ${cpu}-unknown-linux-gnu --sysroot / --cc "$FOUNDATION_C_COMPILER" --library-path "$out/lib")
+           --backend forge --triple ${cpu}-unknown-linux-gnu --sysroot / --cc "$FOUNDATION_C_COMPILER" --library-path "$out/lib")
         cp -a "$TMPDIR/bundle/lib/." "$out/lib/"
         rm -rf "$TMPDIR/bundle"
       done

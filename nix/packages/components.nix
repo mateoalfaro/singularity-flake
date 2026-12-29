@@ -77,7 +77,7 @@ let
         cd ${lib.escapeShellArg member.folder}
         foundationc package resolve .
         mkdir -p "$out"
-        target=(--triple ${cpu}-unknown-linux-gnu --sysroot / --cc "$FOUNDATION_C_COMPILER" ${
+        target=(--backend forge --triple ${cpu}-unknown-linux-gnu --sysroot / --cc "$FOUNDATION_C_COMPILER" ${
           lib.optionalString (!session) "--library-path ${toolkit}/lib"
         })
         ${
