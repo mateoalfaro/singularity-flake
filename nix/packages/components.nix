@@ -3,17 +3,12 @@
   src,
   tools,
   loginui,
+  component,
 }:
 let
   inherit (pkgs) lib;
   inherit (tools) toolkit;
   cpu = pkgs.stdenv.hostPlatform.parsed.cpu.name;
-  components = builtins.fromJSON (
-    builtins.readFile "${src}/subprojects/packaging/build/components.json"
-  );
-  component =
-    name:
-    lib.findFirst (item: item.name == name) (throw "Missing upstream component ${name}") components;
   source =
     item:
     if item.name == "singularity-desktop-data" then
@@ -104,9 +99,10 @@ let
     let
       item = component name;
       members = map (m: m // { binary = buildMember item m; }) (item.members or [ ]);
-      options = builtins.filter (o: !lib.hasPrefix "-Dpam_dir=" o && o != "-Dlogin-screen=true") (
-        item.options or [ ]
-      );
+      # Let Meson install PAM and D-Bus services relative to the Nix prefix.
+      options = builtins.filter (
+        o: !lib.hasPrefix "-Dpam_dir=" o && !lib.hasPrefix "-Dservice_dir=" o && o != "-Dlogin-screen=true"
+      ) (item.options or [ ]);
     in
     pkgs.stdenv.mkDerivation {
       pname = name;
@@ -194,5 +190,5 @@ let
     };
 in
 {
-  inherit build components;
+  inherit build;
 }

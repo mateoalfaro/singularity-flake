@@ -9,24 +9,48 @@ let
   src = inputs.singularity-desktop-src;
   version = "unstable-${src.shortRev or "local"}";
   foundation = import ./foundation.nix { inherit pkgs src; };
-  tools = import ./toolkit.nix ({ inherit pkgs src; } // foundation);
+  components = lib.importJSON "${src}/subprojects/packaging/build/components.json";
+  component =
+    name:
+    lib.findFirst (item: item.name == name) (throw "Missing upstream component ${name}") components;
+  tools = import ./toolkit.nix (
+    {
+      inherit pkgs src;
+      manifest = component "singularity-toolkit";
+    }
+    // foundation
+  );
   native = import ./native.nix { inherit pkgs src; };
   compositor = import ./labwc.nix {
-    inherit pkgs nixpkgs;
+    inherit pkgs nixpkgs version;
     src = "${src}/subprojects/labwc";
   };
   inherit
     (import ./components.nix {
-      inherit pkgs src tools;
+      inherit
+        pkgs
+        src
+        tools
+        component
+        ;
       inherit (native) loginui;
     })
     build
-    components
     ;
 
   systemComponents = map (c: build c.name) (
     lib.filter (
-      c: !(c ? tier) && (c.kind or "application") == "application" && c.name != "singularity-loginui"
+      # The standalone hostname, locale and time daemons are Void-only.
+      # NixOS provides these services through systemd.
+      c:
+      !(c ? tier)
+      && (c.kind or "application") == "application"
+      && !(lib.elem c.name [
+        "singularity-loginui"
+        "sinty-hostname"
+        "sinty-locale"
+        "sinty-timedate"
+      ])
     ) components
   );
   meta = {
@@ -89,6 +113,7 @@ let
     paths = systemComponents ++ [
       compositor
       native.gestures
+      native.plugins
       native.speech
     ];
     nativeBuildInputs = [ pkgs.makeWrapper ];

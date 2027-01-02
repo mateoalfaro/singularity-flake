@@ -32,6 +32,12 @@ in
     '';
     doCheck = true;
   };
+  # The shell and Files embed the plugins but discover them via these manifests.
+  plugins = pkgs.runCommand "singularity-plugins" { } ''
+    cd ${src}/subprojects/singularity-plugins
+    STAGE="$TMPDIR" sh -eu ${src}/subprojects/packaging/build/recipes/singularity-plugins.sh
+    mv "$TMPDIR/usr" "$out"
+  '';
   gestures = pkgs.stdenv.mkDerivation {
     pname = "singularity-gestures";
     version = "0.1.0";

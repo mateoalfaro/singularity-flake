@@ -249,6 +249,8 @@ in
           fi
         done
 
+        test -f "$core/lib/singularity/plugins/caffeine/caffeine.plugin"
+        test -f "$core/share/dbus-1/services/org.freedesktop.secrets.service"
         for plugin in photos-wallpapers videos-recent video-thumbnails; do
           directory="$aggregate/share/singularity/plugins/$plugin"
           test -f "$directory/$plugin.plugin"

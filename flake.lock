@@ -2,11 +2,11 @@
   "nodes": {
     "nixpkgs": {
       "locked": {
-        "lastModified": 1798271609,
-        "narHash": "sha256-RyqXT19cGiIB62mtaHsO+FqelbvC+LbF0q211xQyCxY=",
+        "lastModified": 1798585937,
+        "narHash": "sha256-cFFBlN1oB3vUYCTO5xXnLITRXejvLt/Nu7qx63hJFRs=",
         "owner": "nixos",
         "repo": "nixpkgs",
-        "rev": "08188e72276848880a783b2a36619fe3766f3173",
+        "rev": "0a961f2ba865a8881a7689536f72d7a37a9b0c9b",
         "type": "github"
       },
       "original": {
@@ -25,11 +25,11 @@
     "singularity-desktop-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1798371012,
-        "narHash": "sha256-ZJ6MAaEM1jQWDdabh7NbiYyUuovqGA9tRwW9CfcHJJs=",
+        "lastModified": 1798809349,
+        "narHash": "sha256-kjuB2PlM7JuIxHS02FtcapOC7chEw8qk+87AEo1Sa/U=",
         "ref": "refs/heads/master",
-        "rev": "c4d48e720a2949f72404c7955999ca6a7926176e",
-        "revCount": 434,
+        "rev": "5512dfe342c1044960a92394a7afd9858b1aa490",
+        "revCount": 480,
         "submodules": true,
         "type": "git",
         "url": "https://github.com/singularityos-lab/singularity-desktop.git"

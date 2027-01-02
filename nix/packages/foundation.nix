@@ -88,7 +88,7 @@ let
         ];
         outputHashMode = "recursive";
         outputHashAlgo = "sha256";
-        outputHash = "sha256-J2fEYCpBGeKB1ca8pHy1BvEwY5v63RgTYXCuzBgd+ww=";
+        outputHash = "sha256-RQN0HBk8aZ/kksKG30jkyRLQbahQrO/9rE6lglNcQpc=";
       }
       ''
         export HOME="$TMPDIR" FOUNDATION_HOME="$TMPDIR/cache"

@@ -3,6 +3,7 @@
   src,
   sdk,
   registry,
+  manifest,
 }:
 let
   inherit (pkgs) lib;
@@ -100,7 +101,7 @@ let
   ];
   toolkit = pkgs.stdenv.mkDerivation {
     pname = "singularity-toolkit";
-    version = "1.0.3";
+    version = "unstable-${src.shortRev or "local"}";
     inherit nativeBuildInputs;
     buildInputs = libraries;
     dontUnpack = true;
@@ -110,7 +111,7 @@ let
       chmod -R u+w "$out/toolkit"
       cd "$out/toolkit"
       python3 libsinty/scripts/link-toolkit.py . .
-      for package in sit/foundation/gio sit/foundation/sit libsinty/i18n libsinty/sinty; do
+      for package in ${lib.escapeShellArgs (map (lib.concatStringsSep "/") manifest.packages)}; do
         echo "Building $package"
         (cd "$package"
          foundationc package resolve .
